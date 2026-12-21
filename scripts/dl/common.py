@@ -33,8 +33,11 @@ class DownloadThread(threading.Thread):
 
 def get_ens(da_url, da_name, model_date, model_name):
     temporary = da_name + ".part"
+    attempt = 0
 
-    for attempt in range(1, 6):
+    while True:
+        attempt += 1
+
         try:
             with urllib.request.urlopen(da_url, timeout=120) as response:
                 expected = response.headers.get("Content-Length")
@@ -53,18 +56,30 @@ def get_ens(da_url, da_name, model_date, model_name):
             os.replace(temporary, da_name)
             return
 
-        except Exception:
+        except Exception as exc:
+            if isinstance(exc, urllib.error.HTTPError) and exc.code in (302, 403, 404):
+                max_attempts = 6
+                delay = 600
+            else:
+                max_attempts = 5
+                delay = 60
+
             with open("../logs/" + model_date + ".log", "a") as errlog:
-                errlog.write(f"{model_name} {da_name}: attempt {attempt}/5\n")
+                errlog.write(
+                    f"{model_name} {da_name}: attempt {attempt}/{max_attempts}\n"
+                )
                 traceback.print_exc(file=errlog)
+
+                if attempt < max_attempts:
+                    errlog.write(f"Will retry in {delay} seconds\n")
 
             if os.path.exists(temporary):
                 os.remove(temporary)
 
-            if attempt == 5:
+            if attempt >= max_attempts:
                 raise
 
-            time.sleep(60)
+            time.sleep(delay)
 
 
 def get_ecmwf(the_model, the_source, model_date, model_run, the_steps, the_params, the_levels, the_target):
