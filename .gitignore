@@ -32,7 +32,8 @@ publishery/
 # GRIB runtime files
 /scripts/dl/ongoing/*
 !/scripts/dl/ongoing/.placeholder
-/scripts/dl/retry/
+/scripts/dl/retry/*
+!/scripts/dl/retry/.placeholder
 /scripts/dl/retry.log
 /scripts/dl/queue.lock
 /scripts/dl/worker.lock
