@@ -18,11 +18,18 @@
 ## Get Dir from where script is executed and Date to set correct pathways
 ######################################
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
-cd $DIR
+cd "$DIR" || exit 1
+
+mkdir -p ongoing retry
+
+exec 8>queue.lock
+flock -x 8
+
 
 test -f ../../spack/share/spack/setup-env.sh && . ../../spack/share/spack/setup-env.sh
 test -f "spack load wgrib2" && spack load wgrib2
 
+if [[ "$1" != "--worker" ]]; then
 DATE=`date +%Y%m%d -d $3" day ago"`
 
 str="$(ls ongoing | sort -n)"
@@ -39,7 +46,7 @@ then
   sep=" " read -r -a profiles <<< "$2"
 
   for n in "${profiles[@]}"; do
-    echo "$DIR/$5_$4.sh $1 $n $DATE & " >> "ongoing/$str2"
+    echo "$DIR/gribs_retry.sh $DIR/$5_$4.sh $1 $n $DATE & " >> "ongoing/$str2"
   done
     echo "wait" >> "ongoing/$str2"
     chmod +x "ongoing/$str2"
@@ -48,28 +55,44 @@ then
   sep=" " read -r -a models <<< "$1"
 
   for n in "${models[@]}"; do
-    echo "$DIR/$5_$4.sh $n $2 $DATE & " >> "ongoing/$str2"
+    echo "$DIR/gribs_retry.sh $DIR/$5_$4.sh $n $2 $DATE & " >> "ongoing/$str2"
   done
     echo "wait" >> "ongoing/$str2"
     chmod +x "ongoing/$str2"
 else
-  echo "$DIR/$5_$4.sh $1 $2 $DATE" > "ongoing/$str2"
+  echo "$DIR/gribs_retry.sh $DIR/$5_$4.sh $1 $2 $DATE" > "ongoing/$str2"
   chmod +x "ongoing/$str2"
 fi
 
 
-if [[ $(cat lock.txt) == "FREE" ]]
-then
-echo "BUSY" > lock.txt
+fi
 
-str="$(ls ongoing | sort -n)"
-while [ ! -z "${str}" ]
-do
-    str2="`echo "$str" | head -n1`"
-    ./ongoing/$str2
-    rm ongoing/$str2
-    str="$(ls ongoing | sort -n)"
+# Remettre les commandes dont le délai est écoulé dans ongoing.
+for file in retry/*; do
+    [[ -f "$file" ]] || continue
+    (( $(stat -c %Y "$file") > $(date +%s) )) && continue
+
+    last=$(ls ongoing | sort -n | tail -n1)
+    next=$(( ${last:-9} + 1 ))
+
+    mv -- "$file" "ongoing/$next"
 done
 
-echo "FREE" > lock.txt
-fi
+flock -u 8
+
+exec 9>worker.lock
+flock -n 9 || exit 0
+
+while true; do
+    flock -x 8
+    str2=$(ls ongoing | sort -n | head -n1)
+    flock -u 8
+
+    [[ -n "$str2" ]] || break
+
+    bash "ongoing/$str2"
+
+    flock -x 8
+    rm -- "ongoing/$str2"
+    flock -u 8
+done

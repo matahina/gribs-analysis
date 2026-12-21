@@ -22,6 +22,12 @@ test -f ../libs/notify_ssh.sh && ./../libs/notify_ssh.sh "NOAA DL Start" "${1^^}
 
 test -f "../../py_env/bin/activate" && . ../../py_env/bin/activate
 python3 get_extract_$1.py $3 $2
+rc=$?
+
+if [ "$rc" -ne 0 ]; then
+    echo "[$(date +%Y-%m-%dT%H:%M:%S%z)] DL FAILED - $1 $2 $3 - exit $rc" >> "../../data/logs/$3.log"
+    exit "$rc"
+fi
 test deactivate && deactivate
 
 

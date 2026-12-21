@@ -88,7 +88,7 @@ for ech in ech_range:
                 file_name = model_date+"_"+model_run+"_"+level+"_"+"{:03d}".format(sc)+"_"+"{:03d}".format(ech)+".grib2"
                 names_list.append(file_name)
 
-                thread = Thread(target=common.get_ens, args=(full_url,file_name,model_date,model_name))
+                thread = common.DownloadThread(target=common.get_ens, args=(full_url,file_name,model_date,model_name))
                 thread_list.append(thread)
 
     dataliste = [[]] * (n_pert-1)

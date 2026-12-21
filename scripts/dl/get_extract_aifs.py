@@ -55,22 +55,22 @@ os.chdir("../../data/aifs/")
 
 thread_list = []
 
-thread_a = Thread(target=common.get_ecmwf,
+thread_a = common.DownloadThread(target=common.get_ecmwf,
                             args=("aifs-ens","azure",model_date,model_run,list(range(0,366,6)),
                                   ["z"],[500],model_date+model_run+"data_hgt.grib2"))
 thread_list.append(thread_a)
 
-thread_b = Thread(target=common.get_ecmwf,
+thread_b = common.DownloadThread(target=common.get_ecmwf,
                             args=("aifs-ens","azure",model_date,model_run,list(range(0,366,6)),
                                   ["t"],[850],model_date+model_run+"data_talt.grib2"))
 thread_list.append(thread_b)
 
-thread_c = Thread(target=common.get_ecmwf,
+thread_c = common.DownloadThread(target=common.get_ecmwf,
                             args=("aifs-ens","azure",model_date,model_run,list(range(0,366,6)),
                                   ["tp"],[],model_date+model_run+"data_pp.grib2"))
 thread_list.append(thread_c)
 
-thread_d = Thread(target=common.get_ecmwf,
+thread_d = common.DownloadThread(target=common.get_ecmwf,
                             args=("aifs-ens","azure",model_date,model_run,list(range(0,366,6)),
                                   ["2t"],[],model_date+model_run+"data_tsol.grib2"))
 thread_list.append(thread_d)

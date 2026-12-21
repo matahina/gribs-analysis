@@ -11,77 +11,104 @@ pd.options.mode.chained_assignment = None # comment to get all warnings
 import os
 import xarray as xr
 import math
-def get_ens(da_url, da_name, model_date, model_name):
-    i = 0
-    do_loop = True
-    while do_loop:
-        i = i + 1
-        # print("")
-        # print(da_name)
-        # print(da_url)
-        # print(i)
-        do_loop = False
+import threading
+import traceback
+import shutil
+import socket
+
+
+class DownloadThread(threading.Thread):
+    def run(self):
+        self.error = None
         try:
-            response = urllib.request.urlretrieve(
-                da_url,
-                da_name)
-        except urllib.error.HTTPError as e:
-            with open('../logs/'+model_date+'.log', 'a') as errlog:
-                errlog.write(model_name+"   "+da_name+' Error code: '+str(e.code)+'\n')
-                if e.code == 302 or e.code == 403 or e.code == 404:
-                    errlog.write(model_name+"   "+da_name+' Will retry'+'\n')
-            print('Error code: ', e.code)
-            if e.code == 302 or e.code == 403 or e.code == 404:
-                print(" Will retry")
-                do_loop = True
-                time.sleep(600)
-                i = i + 19
-        except urllib.error.URLError as e:
-            with open('../logs/'+model_date+'.log', 'a') as errlog:
-                errlog.write(model_name+"   "+da_name+' Reason: '+ str(e.reason)+'\n')
-            print('Reason: ', e.reason)
-        except http.client.RemoteDisconnected as e:
-            with open('../logs/'+model_date+'.log', 'a') as errlog:
-                errlog.write(model_name+"   "+da_name+' Reason: '+ str(e.reason)+'\n')
-                errlog.write(model_name+"   "+da_name+' Will retry'+'\n')
-            print('Reason: ', e.reason)
-            print(" Will retry")
-            do_loop = True
-        if i > 100:
-            if do_loop:
-                errlog.write(model_name+"   "+da_name+" WON'T RETRY!!\n")
-                print(" WON'T RETRY!!")
-            do_loop = False
-    return ""
+            super().run()
+        except Exception as exc:
+            self.error = exc
+
+    def join(self, *args, **kwargs):
+        super().join(*args, **kwargs)
+        if self.error is not None:
+            raise self.error
+
+
+def get_ens(da_url, da_name, model_date, model_name):
+    temporary = da_name + ".part"
+
+    for attempt in range(1, 6):
+        try:
+            with urllib.request.urlopen(da_url, timeout=120) as response:
+                expected = response.headers.get("Content-Length")
+
+                with open(temporary, "wb") as output:
+                    shutil.copyfileobj(response, output)
+
+            size = os.path.getsize(temporary)
+
+            if size == 0:
+                raise IOError("Empty download")
+
+            if expected is not None and size != int(expected):
+                raise IOError("Incomplete download")
+
+            os.replace(temporary, da_name)
+            return
+
+        except Exception:
+            with open("../logs/" + model_date + ".log", "a") as errlog:
+                errlog.write(f"{model_name} {da_name}: attempt {attempt}/5\n")
+                traceback.print_exc(file=errlog)
+
+            if os.path.exists(temporary):
+                os.remove(temporary)
+
+            if attempt == 5:
+                raise
+
+            time.sleep(60)
 
 
 def get_ecmwf(the_model, the_source, model_date, model_run, the_steps, the_params, the_levels, the_target):
-    for retries in range(1,50):
+    import traceback
+
+    for attempt in range(1, 6):
         try:
-            resume
-            break
-        except:
-            try:
-                client = Client(
-                    model=the_model,
-                    source=the_source,
-                    maximum_retries=1
-                    )
-                resume = client.retrieve(
-                    date=model_date,
-                    time=model_run,
-                    step=the_steps,
-                    stream="enfo",
-                    type="pf",
-                    param=the_params,
-                    levelist=the_levels,
-                    target=the_target,
-                )
-            except:
-                with open('../logs/'+model_date+'.log', 'a') as errlog:
-                    errlog.write("error")
-                    errlog.write('\n')
-                time.sleep(100)
+            client = Client(
+                model=the_model,
+                source=the_source,
+                maximum_retries=1,
+                retry_after=30
+            )
+
+            original_request = client.session.request
+
+            def request(*args, **kwargs):
+                if kwargs.get("timeout") is None:
+                    kwargs["timeout"] = (30, 120)
+                return original_request(*args, **kwargs)
+
+            client.session.request = request
+
+            return client.retrieve(
+                date=model_date,
+                time=model_run,
+                step=the_steps,
+                stream="enfo",
+                type="pf",
+                param=the_params,
+                levelist=the_levels,
+                target=the_target,
+            )
+
+        except Exception:
+            with open("../logs/" + model_date + ".log", "a") as errlog:
+                errlog.write(f"{the_model} {the_target}: attempt {attempt}/5\n")
+                traceback.print_exc(file=errlog)
+
+            if attempt == 5:
+                raise
+
+            time.sleep(60)
+
 
 def north(lat):
     result = (round(float(lat) * 2) / 2 )

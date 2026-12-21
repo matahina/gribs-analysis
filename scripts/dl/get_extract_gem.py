@@ -71,7 +71,7 @@ for ech in ech_range:
         file_name = param+"."+"{:03d}".format(ech)+"."+model_date+model_run+".grib2"
 
 
-        thread = threading.Thread(target=common.get_ens, args=(full_url,file_name,model_date,model_name))
+        thread = common.DownloadThread(target=common.get_ens, args=(full_url,file_name,model_date,model_name))
         thread_list.append(thread)
 
     for thread in thread_list:
