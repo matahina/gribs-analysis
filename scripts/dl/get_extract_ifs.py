@@ -6,6 +6,7 @@ import time
 
 from threading import Thread
 
+
 class CustomThread(Thread):
     def __init__(self, group=None, target=None, name=None,
                  args=(), kwargs={}, Verbose=None):
@@ -29,7 +30,14 @@ import math
 import pandas as pd
 from pathlib import Path
 import cfgrib
-pd.options.mode.chained_assignment = None # comment to get all warnings
+from eccodes import (
+    codes_grib_new_from_file,
+    codes_get,
+    codes_get_long,
+    codes_grib_find_nearest,
+    codes_release,
+)
+# pd.options.mode.chained_assignment = None # comment to get all warnings
 
 config = configparser.ConfigParser()
 config.read('../../magic_config.ini')
@@ -103,15 +111,15 @@ def hgt_extract(the_df,pert,basepert):
         pass
 
 
-    try:
-        frames = [extract,extract_a]
-        new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
-        extract_a = new_extract_a
-    except:
-        extract_a = extract
+    # try:
+    #     frames = [extract,extract_a]
+    #     new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
+    #     extract_a = new_extract_a
+    # except:
+    #     extract_a = extract
 
     return (pert#-basepert
-            , extract_a)
+            , extract)
 
 def tempalt_extract(the_df,pert,basepert):
     extract = pd.DataFrame({'runs': [], 'dates': [], 'profile': [], 'tempalt': []})
@@ -126,15 +134,15 @@ def tempalt_extract(the_df,pert,basepert):
         pass
 
 
-    try:
-        frames = [extract,extract_a]
-        new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
-        extract_a = new_extract_a
-    except:
-        extract_a = extract
+    # try:
+    #     frames = [extract,extract_a]
+    #     new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
+    #     extract_a = new_extract_a
+    # except:
+    #     extract_a = extract
 
     return (pert#-basepert
-            , extract_a)
+            , extract)
 
 def tempsol_extract(the_df,pert,basepert):
     extract = pd.DataFrame({'runs': [], 'dates': [], 'profile': [], 'tempsol': []})
@@ -149,15 +157,15 @@ def tempsol_extract(the_df,pert,basepert):
         pass
 
 
-    try:
-        frames = [extract,extract_a]
-        new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
-        extract_a = new_extract_a
-    except:
-        extract_a = extract
+    # try:
+    #     frames = [extract,extract_a]
+    #     new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
+    #     extract_a = new_extract_a
+    # except:
+    #     extract_a = extract
 
     return (pert#-basepert
-            , extract_a)
+            , extract)
 
 def pp_extract(the_df,pert,basepert):
     extract = pd.DataFrame({'runs': [], 'dates': [], 'profile': [], 'precs': []})
@@ -168,26 +176,99 @@ def pp_extract(the_df,pert,basepert):
         df_a["profile"] = prof_name
         df_a["precs"] = df_a["tp"]
         df_a['precs'] = df_a['precs'].diff().fillna(df_a['precs'].iloc[0])
-        if ds_grib.tp.units == 'm':
+        if "units" in df_a.columns and df_a["units"].iloc[0] == "m":
             df_a['precs'] = df_a['precs'] * 1000
         extract = df_a[["runs","dates","profile","precs"]]
     except:
         pass
-    try:
-        frames = [extract,extract_a]
-        new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
-        extract_a = new_extract_a
-    except:
-        extract_a = extract
+    # try:
+    #     frames = [extract,extract_a]
+    #     new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
+    #     extract_a = new_extract_a
+    # except:
+    #     extract_a = extract
 
     return (pert#-basepert
-            , extract_a)
+            , extract)
 
-def gribsel(numrange,the_grid):
-    the_df_a = the_grid.to_dataframe()
-    print("sc: "+str(list(numrange)[0]))
-    return (((list(numrange)[0]-1)/10)+1,
-            the_df_a)
+def gribsel(grbfile, lon, lat, numrange, elem):
+    rows = []
+    wanted = set(numrange)
+
+    # cfgrib exposes ECMWF 2 metre temperature as "t2m",
+    # while its GRIB shortName is "2t". Keep elem unchanged so the
+    # resulting DataFrame retains the same column names as before.
+    grib_elem = "2t" if elem == "t2m" else elem
+
+    with open(grbfile, "rb") as f:
+        while True:
+            gid = codes_grib_new_from_file(f)
+            if gid is None:
+                break
+
+            try:
+                try:
+                    number = int(codes_get_long(gid, "perturbationNumber"))
+                except Exception:
+                    try:
+                        number = int(codes_get_long(gid, "number"))
+                    except Exception:
+                        continue
+
+                if number not in wanted:
+                    continue
+
+                short_name = str(codes_get(gid, "shortName"))
+                if short_name != grib_elem:
+                    continue
+
+                data_date = int(codes_get_long(gid, "dataDate"))
+                data_time = int(codes_get_long(gid, "dataTime"))
+
+                try:
+                    step = int(codes_get_long(gid, "endStep"))
+                except Exception:
+                    step = int(codes_get_long(gid, "step"))
+
+                nearest = codes_grib_find_nearest(
+                    gid,
+                    float(lat),
+                    float(lon)
+                )[0]
+
+                value = float(nearest["value"])
+                try:
+                    units = str(codes_get(gid, "units"))
+                except Exception:
+                    units = ""
+
+                run_dt = pd.to_datetime(
+                    f"{data_date:08d}{data_time:04d}",
+                    format="%Y%m%d%H%M"
+                )
+                valid_dt = run_dt + pd.to_timedelta(step, unit="h")
+
+                rows.append({
+                    "number": number,
+                    "time": run_dt,
+                    "valid_time": valid_dt,
+                    "units": units,
+                    elem: value,
+                })
+            finally:
+                codes_release(gid)
+
+    the_df_a = pd.DataFrame(rows)
+
+    if not the_df_a.empty:
+        the_df_a = the_df_a.set_index("number", drop=False)
+
+    print("sc: " + str(list(numrange)[0]))
+
+    return (
+        ((list(numrange)[0]-1)/10)+1,
+        the_df_a
+    )
 
 grbfile = "%s%sdata_hgt.grib2" % (model_date, model_run)
 extract_a = pd.DataFrame({'runs': [], 'dates': [], 'profile': [], 'geop': []})
@@ -195,46 +276,43 @@ extract_a = pd.DataFrame({'runs': [], 'dates': [], 'profile': [], 'geop': []})
 if Path(grbfile).is_file():
     if os.path.getsize(grbfile) > 0:
         try:
-            ds_grib = xr.open_dataset(grbfile, engine="cfgrib", decode_timedelta=False)
             for prof_name, location in profiles.items():
                 print("prof_name: "+str(prof_name))
-                thread_list = []
                 dataliste = [[]] * (50)
-                bigthread_list = []
-                new_array = [[]] * (6)
                 for pert in range(1,51,10):
-                    thread = CustomThread(
-                        target=gribsel,args=(
+                    res = gribsel(
+                        grbfile,
+                        location[1],
+                        location[0],
                         range(pert,pert+10),
-                        ds_grib.sel(
-                            longitude=location[1],
-                            latitude=location[0],
-                            method="nearest",
-                            number=range(pert, pert+10)
-                        ).copy(deep=True)))
-                    bigthread_list.append(thread)
-                for thread in bigthread_list:
-                    thread.start()
-                for thread in bigthread_list:
-                    res = thread.join()
+                        "gh"
+                    )
 
-                    new_array[int(res[0])] = res[1]
+                    the_df = res[1]
+                    thread_list = []
 
-                for pert in range(1,51,10):
                     for the_pert in range(pert,pert+10,1):
-                        thread = CustomThread(target=hgt_extract,args=(new_array[int(((the_pert-1)/10)+1)],the_pert,pert))
+                        thread = CustomThread(target=hgt_extract,args=(the_df,the_pert,pert))
                         thread_list.append(thread)
-                for thread in thread_list:
-                    thread.start()
-                for thread in thread_list:
-                    res=thread.join()
-                    if not res is None:
-                        if res != "":
-                            dataliste[int(res[0])-1] = res[1]
+
+                    for thread in thread_list:
+                        thread.start()
+
+                    for thread in thread_list:
+                        result = thread.join()
+                        if not result is None:
+                            if result != "":
+                                dataliste[int(result[0])-1] = result[1]
+
+                    del the_df
                 time.sleep(0.1)
                 frames = [extract_a] + dataliste
-                new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
-                extract_a = new_extract_a
+                # new_extract_a = pd.concat([df for df in frames if not df.empty], ignore_index=True)
+                # extract_a = new_extract_a
+                extract_a = pd.concat(
+                    [df for df in frames if not df.empty],
+                    ignore_index=True
+                )
 
         except:
             pass
@@ -247,46 +325,44 @@ extract_b = pd.DataFrame({'runs': [], 'dates': [], 'profile': [], 'tempalt': []}
 if Path(grbfile).is_file():
     if os.path.getsize(grbfile) > 0:
         try:
-            ds_grib = xr.open_dataset(grbfile, engine="cfgrib", decode_timedelta=False)
             for prof_name, location in profiles.items():
                 print("prof_name: "+str(prof_name))
-                thread_list = []
                 dataliste = [[]] * (50)
-                bigthread_list = []
-                new_array = [[]] * (6)
                 for pert in range(1,51,10):
-                    thread = CustomThread(
-                        target=gribsel,args=(
+                    res = gribsel(
+                        grbfile,
+                        location[1],
+                        location[0],
                         range(pert,pert+10),
-                        ds_grib.sel(
-                            longitude=location[1],
-                            latitude=location[0],
-                            method="nearest",
-                            number=range(pert, pert+10)
-                        ).copy(deep=True)))
-                    bigthread_list.append(thread)
-                for thread in bigthread_list:
-                    thread.start()
-                for thread in bigthread_list:
-                    res = thread.join()
+                        "t"
+                    )
 
-                    new_array[int(res[0])] = res[1]
+                    the_df = res[1]
+                    thread_list = []
 
-                for pert in range(1,51,10):
                     for the_pert in range(pert,pert+10,1):
-                        thread = CustomThread(target=tempalt_extract,args=(new_array[int(((the_pert-1)/10)+1)],the_pert,pert))
+                        thread = CustomThread(target=tempalt_extract,args=(the_df,the_pert,pert))
                         thread_list.append(thread)
-                for thread in thread_list:
-                    thread.start()
-                for thread in thread_list:
-                    res=thread.join()
-                    if not res is None:
-                        if res != "":
-                            dataliste[int(res[0])-1] = res[1]
+
+                    for thread in thread_list:
+                        thread.start()
+
+                    for thread in thread_list:
+                        result = thread.join()
+                        if not result is None:
+                            if result != "":
+                                dataliste[int(result[0])-1] = result[1]
+
+                    del the_df
                 time.sleep(0.1)
                 frames = [extract_b] + dataliste
-                new_extract_b = pd.concat([df for df in frames if not df.empty], ignore_index=True)
-                extract_b = new_extract_b
+                # new_extract_b = pd.concat([df for df in frames if not df.empty], ignore_index=True)
+                # extract_b = new_extract_b
+
+                extract_b = pd.concat(
+                    [df for df in frames if not df.empty],
+                    ignore_index=True
+                )
         except:
             pass
 
@@ -297,46 +373,44 @@ extract_c = pd.DataFrame({'runs': [], 'dates': [], 'profile': [], 'tempsol': []}
 if Path(grbfile).is_file():
     if os.path.getsize(grbfile) > 0:
         try:
-            ds_grib = xr.open_dataset(grbfile, engine="cfgrib", decode_timedelta=False)
             for prof_name, location in profiles.items():
                 print("prof_name: "+str(prof_name))
-                thread_list = []
                 dataliste = [[]] * (50)
-                bigthread_list = []
-                new_array = [[]] * (6)
                 for pert in range(1,51,10):
-                    thread = CustomThread(
-                        target=gribsel,args=(
+                    res = gribsel(
+                        grbfile,
+                        location[1],
+                        location[0],
                         range(pert,pert+10),
-                        ds_grib.sel(
-                            longitude=location[1],
-                            latitude=location[0],
-                            method="nearest",
-                            number=range(pert, pert+10)
-                        ).copy(deep=True)))
-                    bigthread_list.append(thread)
-                for thread in bigthread_list:
-                    thread.start()
-                for thread in bigthread_list:
-                    res = thread.join()
+                        "t2m"
+                    )
 
-                    new_array[int(res[0])] = res[1]
+                    the_df = res[1]
+                    thread_list = []
 
-                for pert in range(1,51,10):
                     for the_pert in range(pert,pert+10,1):
-                        thread = CustomThread(target=tempsol_extract,args=(new_array[int(((the_pert-1)/10)+1)],the_pert,pert))
+                        thread = CustomThread(target=tempsol_extract,args=(the_df,the_pert,pert))
                         thread_list.append(thread)
-                for thread in thread_list:
-                    thread.start()
-                for thread in thread_list:
-                    res=thread.join()
-                    if not res is None:
-                        if res != "":
-                            dataliste[int(res[0])-1] = res[1]
+
+                    for thread in thread_list:
+                        thread.start()
+
+                    for thread in thread_list:
+                        result = thread.join()
+                        if not result is None:
+                            if result != "":
+                                dataliste[int(result[0])-1] = result[1]
+
+                    del the_df
                 time.sleep(0.1)
                 frames = [extract_c] + dataliste
-                new_extract_c = pd.concat([df for df in frames if not df.empty], ignore_index=True)
-                extract_c = new_extract_c
+                # new_extract_c = pd.concat([df for df in frames if not df.empty], ignore_index=True)
+                # extract_c = new_extract_c
+
+                extract_c = pd.concat(
+                    [df for df in frames if not df.empty],
+                    ignore_index=True
+                )
         except:
             pass
 
@@ -348,46 +422,44 @@ thread_list = []
 if Path(grbfile).is_file():
     if os.path.getsize(grbfile) > 0:
         try:
-            ds_grib = xr.open_dataset(grbfile, engine="cfgrib", decode_timedelta=False)
             for prof_name, location in profiles.items():
                 print("prof_name: "+str(prof_name))
-                thread_list = []
                 dataliste = [[]] * (50)
-                bigthread_list = []
-                new_array = [[]] * (6)
                 for pert in range(1,51,10):
-                    thread = CustomThread(
-                        target=gribsel,args=(
+                    res = gribsel(
+                        grbfile,
+                        location[1],
+                        location[0],
                         range(pert,pert+10),
-                        ds_grib.sel(
-                            longitude=location[1],
-                            latitude=location[0],
-                            method="nearest",
-                            number=range(pert, pert+10)
-                        ).copy(deep=True)))
-                    bigthread_list.append(thread)
-                for thread in bigthread_list:
-                    thread.start()
-                for thread in bigthread_list:
-                    res = thread.join()
+                        "tp"
+                    )
 
-                    new_array[int(res[0])] = res[1]
+                    the_df = res[1]
+                    thread_list = []
 
-                for pert in range(1,51,10):
                     for the_pert in range(pert,pert+10,1):
-                        thread = CustomThread(target=pp_extract,args=(new_array[int(((the_pert-1)/10)+1)],the_pert,pert))
+                        thread = CustomThread(target=pp_extract,args=(the_df,the_pert,pert))
                         thread_list.append(thread)
-                for thread in thread_list:
-                    thread.start()
-                for thread in thread_list:
-                    res=thread.join()
-                    if not res is None:
-                        if res != "":
-                            dataliste[int(res[0])-1] = res[1]
+
+                    for thread in thread_list:
+                        thread.start()
+
+                    for thread in thread_list:
+                        result = thread.join()
+                        if not result is None:
+                            if result != "":
+                                dataliste[int(result[0])-1] = result[1]
+
+                    del the_df
                 time.sleep(0.1)
                 frames = [extract_d] + dataliste
-                new_extract_d = pd.concat([df for df in frames if not df.empty], ignore_index=True)
-                extract_d = new_extract_d
+                # new_extract_d = pd.concat([df for df in frames if not df.empty], ignore_index=True)
+                # extract_d = new_extract_d
+
+                extract_d = pd.concat(
+                    [df for df in frames if not df.empty],
+                    ignore_index=True
+                )
         except:
             pass
 
