@@ -25,7 +25,7 @@ test -f "spack load wgrib2" && spack load wgrib2
 
 DATE=`date +%Y%m%d -d $3" day ago"`
 
-str="$(ls ongoing)"
+str="$(ls ongoing | sort -n)"
 if [[ -z "${str}" ]]
 then
     str2="10"
@@ -62,13 +62,13 @@ if [[ $(cat lock.txt) == "FREE" ]]
 then
 echo "BUSY" > lock.txt
 
-str="$(ls ongoing)"
+str="$(ls ongoing | sort -n)"
 while [ ! -z "${str}" ]
 do
     str2="`echo "$str" | head -n1`"
     ./ongoing/$str2
     rm ongoing/$str2
-    str="$(ls ongoing)"
+    str="$(ls ongoing | sort -n)"
 done
 
 echo "FREE" > lock.txt
