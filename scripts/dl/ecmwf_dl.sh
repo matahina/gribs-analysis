@@ -21,7 +21,7 @@ test -f ../libs/notify_ssh.sh && ./../libs/notify_ssh.sh "ECMWF DL Start" "${1^^
 ######################################
 
 test -f "../../py_env/bin/activate" && . ../../py_env/bin/activate
-python3 get_extract_$1.py $3 $2
+timeout --kill-after=60s 12h python3 get_extract_$1.py $3 $2
 test deactivate && deactivate
 
 ######################################
