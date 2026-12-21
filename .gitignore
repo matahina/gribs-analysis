@@ -28,3 +28,12 @@ publishery/
 /scripts/dl/__pycache__/common.cpython-314.pyc
 /scripts/stats/ens_dashboard_test.html
 /scripts/stats/ens_dashboard_test_old.Rmd
+
+# GRIB runtime files
+/scripts/dl/ongoing/*
+!/scripts/dl/ongoing/.placeholder
+/scripts/dl/retry/
+/scripts/dl/retry.log
+/scripts/dl/queue.lock
+/scripts/dl/worker.lock
+/scripts/dl/__pycache__/
