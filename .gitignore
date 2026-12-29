@@ -1,4 +1,5 @@
 /scripts/libs/publish_dashboards.sh
+/scripts/libs/archive_data.sh
 data/
 /scripts/stats/.Rhistory
 /scripts/dl/.Rhistory
