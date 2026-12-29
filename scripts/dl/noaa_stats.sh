@@ -38,4 +38,4 @@ echo "" >> ../../data/logs/"$3".log
 echo "" >> ../../data/logs/"$3".log
 
 test -f ../libs/publish_dashboards.sh && ../libs/publish_dashboards.sh
-test -f ../libs/archive_data.sh && ../libs/archive_data.sh
+test -f ../libs/archive_data.sh && ../libs/archive_data.sh || true
