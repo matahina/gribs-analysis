@@ -119,9 +119,9 @@ get_data <- function(date, model) {
   if (file.exists(sprintf("../../data/%s/%s-%s.csv", model, model, date))) {
     thetable <-
       read.csv(sprintf("../../data/%s/%s-%s.csv", model, model, date))
-  } else  if (file.exists(sprintf("../../data/%s/%s-%s.csv", model, model_old, date))) {
+  } else if (file.exists(sprintf("../../data/%s/%s-%s.csv", model, model_old, date))) {
     thetable <-
-      read.csv(sprintf("../../data/%s/%s-%s.csv", model, model, date))
+      read.csv(sprintf("../../data/%s/%s-%s.csv", model, model_old, date))
   } else {
     thetable <- as.data.frame(t(c(NA, NA, NA, NA, NA, NA, NA)))
   }
